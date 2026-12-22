@@ -32,6 +32,7 @@
     <button id="clear">이 칸 지우기</button>
   </div>
   <div class="row">펜 굵기 <input id="pen" type="range" min="20" max="110"> <span id="penv"></span></div>
+  <div class="row">손떨림 보정 <input id="smooth" type="range" min="0" max="90"> <span id="smoothv"></span> <small>높일수록 부드럽지만 선이 늦게 따라옵니다 (새로 긋는 획부터 적용)</small></div>
   <small>한글: 파란 점선 칸 안에 그리세요. 회색은 같이 조합될 다른 조각입니다.<br>영문·숫자·기호: 굵은 파란 선(기준선) 위에 그리세요. 회색 글자는 크기 참고용이고, 좌우 위치는 상관없습니다.</small>
 </section>
 <section>
@@ -240,6 +241,7 @@ function refresh(){
   });
   const on=$('list').querySelector('.on'); if(on&&on.scrollIntoView) on.scrollIntoView({block:'nearest'});
   $('pen').value=data.pen; $('penv').textContent=data.pen;
+  $('smooth').value=smooth; $('smoothv').textContent=smooth;
   drawPad(); drawPreview();
 }
 function move(d){
@@ -250,14 +252,23 @@ function undo(){
   if(data.glyphs[k]) data.glyphs[k].pop(); if(data.glyphs[k]&&!data.glyphs[k].length) delete data.glyphs[k];
   persist(); refresh();
 }
-function point(e){
+// 손떨림 보정: 보정값은 json과 따로 이 브라우저에만 저장한다
+let smooth=50, sm=null;
+try{const v=localStorage.getItem('hangul-smooth'); if(v!==null) smooth=+v;}catch(e){}
+function raw(e){
   const r=$('pad').getBoundingClientRect();
-  return [(e.clientX-r.left)*1000/r.width,(e.clientY-r.top)*1000/r.height].map(v=>Math.round(Math.max(0,Math.min(1000,v))));
+  return [(e.clientX-r.left)*1000/r.width,(e.clientY-r.top)*1000/r.height].map(v=>Math.max(0,Math.min(1000,v)));
+}
+const round=p=>p.map(Math.round);
+function follow(p){  // 부드럽게 따라가는 점. a가 작을수록 더 부드럽다
+  const a=1-smooth/100;
+  sm=[sm[0]+(p[0]-sm[0])*a, sm[1]+(p[1]-sm[1])*a];
+  return round(sm);
 }
 $('pad').onpointerdown=e=>{
   if(e.button) return;
   $('pad').setPointerCapture(e.pointerId);
-  stroke=[point(e)];
+  sm=raw(e); stroke=[round(sm)];
   const gk=key(cur.type,cur.i,cur.set);
   if(!data.glyphs[gk]) data.glyphs[gk]=[];
   data.glyphs[gk].push(stroke);
@@ -265,10 +276,26 @@ $('pad').onpointerdown=e=>{
 };
 $('pad').onpointermove=e=>{
   if(!stroke) return;
-  const p=point(e), q=stroke[stroke.length-1];
-  if(Math.hypot(p[0]-q[0],p[1]-q[1])>=4){stroke.push(p);drawPad();}
+  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
+  for(const ev of (evs.length?evs:[e])){
+    const p=follow(raw(ev)), q=stroke[stroke.length-1];
+    if(Math.hypot(p[0]-q[0],p[1]-q[1])>=4){stroke.push(p);}
+  }
+  drawPad();
 };
-$('pad').onpointerup=$('pad').onpointercancel=()=>{if(stroke){stroke=null;persist();refresh();}};
+$('pad').onpointerup=e=>{
+  if(!stroke) return;
+  if(e&&e.clientX!==undefined&&smooth>0){  // 끝점은 손을 뗀 자리까지 이어 준다
+    const p=round(raw(e)), q=stroke[stroke.length-1];
+    if(Math.hypot(p[0]-q[0],p[1]-q[1])>=4) stroke.push(p);
+  }
+  stroke=null; persist(); refresh();
+};
+$('pad').onpointercancel=()=>{if(stroke){stroke=null;persist();refresh();}};
+$('smooth').oninput=e=>{
+  smooth=+e.target.value; $('smoothv').textContent=smooth;
+  try{localStorage.setItem('hangul-smooth',smooth);}catch(err){}
+};
 $('prev').onclick=()=>move(-1);
 $('next').onclick=()=>move(1);
 $('undo').onclick=undo;
