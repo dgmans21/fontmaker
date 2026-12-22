@@ -16,6 +16,11 @@
   #list button.on{outline:2px solid #1565c0}
   #text{width:420px;max-width:100%;box-sizing:border-box;font-size:16px}
   #preview{width:420px;max-width:100%;height:auto;border:1px solid #ddd;display:block;margin-top:8px}
+  .touchonly{display:none}
+  #io{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px;z-index:10}
+  #io[hidden]{display:none}
+  .iobox{background:#fff;border-radius:12px;padding:14px;width:min(680px,100%);max-height:100%;overflow:auto}
+  #iotext{width:100%;height:200px;font:12px monospace;margin-top:8px;box-sizing:border-box}
   h3{margin:0 0 4px}
   small{color:#666}
 
@@ -23,6 +28,7 @@
   @media (pointer:coarse){
     *{box-sizing:border-box}
     body{padding:12px;-webkit-text-size-adjust:100%}
+    .touchonly{display:inline-block}
     section{flex:1 1 360px;min-width:0}
     section:first-of-type{flex:1 1 480px}
     /* 폭이 허락하면 크게, 가로로 눕히면 높이에 맞춰 한 화면에 들어오게 */
@@ -37,8 +43,10 @@
   }
   /* 세로로 세운 태블릿: 적는 칸을 줄여 칸·버튼·글자 목록이 한 화면에 들어오게 (칸 크기는 --pad로 조절) */
   @media (pointer:coarse) and (orientation:portrait){
-    :root{--pad:500px}
-    #pad{width:min(100%,var(--pad))}
+    /* 적는 칸: 폭과 화면 높이 중 작은 쪽에 맞춰 줄어든다 (스크롤 없이 한 화면). 700은 최대 크기 */
+    :root{--pad:700px;--rest:645px}
+    #pad{width:min(100%,var(--pad),calc(100vh - var(--rest) - 90px));min-width:220px}
+    @supports (height:100dvh){ #pad{width:min(100%,var(--pad),calc(100dvh - var(--rest)))} }
     #list{max-height:96px}
     section:first-of-type{flex:1 1 100%;order:1}
     .side{display:contents}
@@ -47,9 +55,9 @@
     .listbox{order:3}
     .sliders{display:flex;flex-wrap:wrap;column-gap:20px}
     .sliders input[type=range]{width:150px}
-    .sliders small,section:first-of-type>small,.prevbox>small,.prevbox h3{display:none}
-    #text{height:64px;font-size:15px}
-    #pvwrap{max-height:200px;overflow:auto;margin-top:6px;border:1px solid #ddd}
+    #desc,.sliders small,section:first-of-type>small,.prevbox>small,.prevbox h3{display:none}
+    #text{height:44px;font-size:15px}
+    #pvwrap{max-height:110px;overflow:auto;margin-top:6px;border:1px solid #ddd}
     #preview{margin-top:0;border:0}
   }
   @media (pointer:coarse) and (max-width:520px){ body{padding:8px;gap:10px} section{padding:10px} }
@@ -86,6 +94,7 @@
   <div class="row">
     <button id="save">파일로 저장 (JSON)</button>
     <label><button id="loadbtn">불러오기</button><input id="load" type="file" accept=".json" hidden></label>
+    <button id="pastebtn" class="touchonly">붙여넣어 불러오기</button>
   </div>
 </div>
 <div class="prevbox">
@@ -98,6 +107,18 @@ Sphinx of black quartz, judge my vow! 0123456789 ?!@#</textarea>
   <small>아직 안 그린 벌은 그린 벌을 늘리거나 줄여서 임시로 보여 줍니다.</small>
 </div>
 </section>
+<div id="io" hidden><div class="iobox">
+  <h3>저장 · 불러오기</h3>
+  <small>저장: <b>공유 · 파일로 저장</b>을 누르고 "파일에 저장"을 고르세요. 안 되면 <b>전체 복사</b> 후 메모 앱 등에 붙여 넣어 보관하세요.<br>불러오기: 아래 칸에 내용을 붙여 넣고 <b>이 내용으로 불러오기</b>를 누르세요.</small>
+  <textarea id="iotext" spellcheck="false"></textarea>
+  <div class="row">
+    <button id="ioshare">공유 · 파일로 저장</button>
+    <button id="iocopy">전체 복사</button>
+    <button id="ioload">이 내용으로 불러오기</button>
+    <button id="ioclose">닫기</button>
+  </div>
+  <small id="iomsg"></small>
+</div></div>
 <script>
 const CHO=[...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'];
 const JUNG=[...'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'];
@@ -354,11 +375,46 @@ onkeydown=e=>{
   else if(e.key==='ArrowRight') move(1);
   else if(e.key==='ArrowLeft') move(-1);
 };
-$('save').onclick=()=>{
+// PC는 예전처럼 바로 내려받고, 터치 기기·출처 없는 창(blob:null)은 공유/복사 창을 쓴다
+const ioMode=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches)||(typeof location!=='undefined'&&location.origin==='null');
+function downloadFile(){
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
   a.download='hangul-pieces.json'; a.click();
   URL.revokeObjectURL(a.href);
+}
+const ioMsg=m=>{$('iomsg').textContent=m;};
+function openIO(text){$('iotext').value=text||'';ioMsg('');$('io').hidden=false;}
+$('save').onclick=()=>ioMode?openIO(JSON.stringify(data)):downloadFile();
+$('pastebtn').onclick=()=>openIO('');
+$('ioclose').onclick=()=>{$('io').hidden=true;};
+$('iocopy').onclick=async()=>{
+  const ta=$('iotext'); ta.focus(); ta.select(); ta.setSelectionRange(0,ta.value.length);
+  let ok=false;
+  try{ if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(ta.value);ok=true;} }catch(e){}
+  if(!ok){ try{ok=document.execCommand('copy');}catch(e){} }
+  ioMsg(ok?'복사했습니다. 메모 앱 등에 붙여 넣어 보관하세요.':'자동 복사가 안 됩니다. 칸을 길게 눌러 "전체 선택 → 복사"를 하세요.');
+};
+$('ioshare').onclick=async()=>{
+  const text=$('iotext').value||JSON.stringify(data);
+  try{
+    const f=new File([text],'hangul-pieces.json',{type:'application/json'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});ioMsg('공유 창에서 "파일에 저장"을 고르세요.');return;}
+  }catch(e){ if(e&&e.name==='AbortError') return; }
+  try{ // 공유가 안 되면 data 주소로 내려받기
+    const a=document.createElement('a');
+    a.href='data:application/json;charset=utf-8,'+encodeURIComponent(text);
+    a.download='hangul-pieces.json'; a.click();
+    ioMsg('내려받기를 시도했습니다. 안 되면 "전체 복사"를 쓰세요.');
+  }catch(e){ioMsg('이 화면에서는 파일 저장이 막혀 있습니다. "전체 복사"를 쓰세요.');}
+};
+$('ioload').onclick=()=>{
+  try{
+    const d=JSON.parse($('iotext').value);
+    if(!d.glyphs||!d.pen) throw 0;
+    if(Object.keys(data.glyphs).length&&!confirm('지금 그린 내용을 이 내용으로 바꿀까요?')) return;
+    data=d; persist(); refresh(); $('io').hidden=true;
+  }catch(err){ioMsg('조각 파일 내용이 아닙니다. 전체를 복사해서 붙여 넣었는지 확인하세요.');}
 };
 $('loadbtn').onclick=()=>$('load').click();
 $('load').onchange=async e=>{
