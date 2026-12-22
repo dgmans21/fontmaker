@@ -5,3 +5,5 @@ ch2.ttf
 한글사랑꾼.ttf
 *.json
 *.ttf
+__pycache__/
+*.pyc

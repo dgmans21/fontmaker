@@ -7,7 +7,7 @@
 <style>
   body{margin:0;font-family:system-ui,sans-serif;background:#f4f4f2;color:#222;display:flex;flex-wrap:wrap;gap:16px;padding:16px;align-items:flex-start}
   section{background:#fff;border-radius:10px;padding:14px}
-  #pad{width:500px;max-width:100%;height:auto;border:1px solid #bbb;touch-action:none;cursor:crosshair;display:block}
+  #pad{width:calc(500px * var(--ps,1));max-width:100%;height:auto;border:1px solid #bbb;touch-action:none;cursor:crosshair;display:block}
   button{padding:6px 10px;cursor:pointer}
   .row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
   #list{display:flex;flex-wrap:wrap;gap:3px;max-width:420px;max-height:300px;overflow:auto}
@@ -15,7 +15,22 @@
   #list button.done{background:#cdeccd}
   #list button.on{outline:2px solid #1565c0}
   #text{width:420px;max-width:100%;box-sizing:border-box;font-size:16px}
+  .padsz.on,.pvsz.on,#erase.on{background:#2a6df4;color:#fff;border-color:#2a6df4}
   #preview{width:420px;max-width:100%;height:auto;border:1px solid #ddd;display:block;margin-top:8px}
+  /* 벌 이름표: 색은 종류별(초성·중성·종성). 완료 표시(초록 버튼)와 겹치지 않게 버튼에는 칠하지 않는다 */
+  .glabel{flex:0 0 100%;display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;padding:5px 8px;margin-top:4px;border-radius:6px;border-left:5px solid}
+  .glabel.cho{background:#e3efff;color:#1a4b8c;border-color:#4a90e2}
+  .glabel.jung{background:#fff0dc;color:#8a4b00;border-color:#f0a030}
+  .glabel.jong{background:#f0e6ff;color:#5a2d91;border-color:#9b6bd6}
+  .glabel.etc{background:#e4f5e8;color:#1d6b35;border-color:#4caf6a}
+  .arrow{display:none;padding:6px 14px}
+  /* 접으면 목록 폭·버튼 크기는 그대로, 높이만 2줄. ◀ ▶ 로 2줄씩 넘긴다 */
+  .listbox.closed .arrow{display:inline-block}
+  .listbox.closed #list{max-height:71px;overflow-y:auto;overflow-x:hidden;scroll-snap-type:y mandatory;scrollbar-width:none}
+  .listbox.closed #list::-webkit-scrollbar{display:none}
+  .listbox.closed #list>*{scroll-snap-align:start}
+  /* 접었을 때 이름표는 버튼 한 칸 크기로 줄여서 글자 줄 수를 안 뺏게 한다 */
+  .listbox.closed .glabel{flex:0 0 auto;width:34px;height:34px;flex-direction:column;justify-content:center;gap:0;margin:0;padding:0;font-size:9px;line-height:1.1;text-align:center;border-left:0;border-top:3px solid;border-radius:5px}
   .touchonly{display:none}
   #io{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px;z-index:10}
   #io[hidden]{display:none}
@@ -37,6 +52,8 @@
     .row{gap:8px}
     input[type=range]{width:min(260px,100%);height:32px}
     #list{max-width:none;gap:4px;max-height:min(300px,40vh);-webkit-overflow-scrolling:touch}
+    .listbox.closed #list{max-height:92px}
+    .listbox.closed .glabel{width:44px;height:44px;font-size:10px}
     #list button{width:44px;min-height:44px}
     #text{width:100%}
     #preview{width:100%;max-width:840px}
@@ -44,10 +61,9 @@
   /* 세로로 세운 태블릿: 적는 칸을 줄여 칸·버튼·글자 목록이 한 화면에 들어오게 (칸 크기는 --pad로 조절) */
   @media (pointer:coarse) and (orientation:portrait){
     /* 적는 칸: 폭과 화면 높이 중 작은 쪽에 맞춰 줄어든다 (스크롤 없이 한 화면). 700은 최대 크기 */
-    :root{--pad:560px;--rest:740px}
+    :root{--pad:calc(560px * var(--ps,1));--rest:740px}
     #pad{width:min(100%,var(--pad),calc(100vh - var(--rest) - 90px));min-width:220px}
     @supports (height:100dvh){ #pad{width:min(100%,var(--pad),calc(100dvh - var(--rest)))} }
-    #list{max-height:96px}
     section:first-of-type{flex:1 1 100%;order:1}
     .side{display:contents}
     .prevbox,.listbox{background:#fff;border-radius:10px;padding:10px 14px;flex:1 1 100%;min-width:0}
@@ -59,6 +75,20 @@
     #text{height:44px;font-size:15px}
     #pvwrap{max-height:110px;overflow:auto;margin-top:6px;border:1px solid #ddd}
     #preview{margin-top:0;border:0}
+  }
+  /* 가로로 눕힌 태블릿: 설명을 줄이고 슬라이더를 한 줄로 해서 한 화면에 들어오게 */
+  @media (pointer:coarse) and (orientation:landscape){
+    :root{--restl:280px}
+    #pad{width:min(100%,calc((100vh - var(--restl) - 90px) * min(var(--ps,1),1)),760px)}
+    @supports (height:100dvh){ #pad{width:min(100%,calc((100dvh - var(--restl)) * min(var(--ps,1),1)),760px)} }
+    #desc,.sliders small,section:first-of-type>small{display:none}
+    .sliders{display:flex;flex-wrap:wrap;column-gap:20px}
+    .sliders input[type=range]{width:150px}
+    #list{max-height:min(230px,32vh)}
+    #text{height:52px;font-size:15px}
+    #pvwrap{max-height:125px;overflow:auto;margin-top:6px;border:1px solid #ddd}
+    #preview{margin-top:0;border:0}
+    .prevbox h3{display:none}
   }
   @media (pointer:coarse) and (max-width:520px){
     body{padding:8px;gap:10px} section{padding:10px}
@@ -80,8 +110,13 @@
     <button id="prev">← 이전</button>
     <button id="next">다음 →</button>
     <button id="undo">한 획 취소 (Ctrl+Z)</button>
+    <button id="erase" title="켜면 지나간 획을 지웁니다. S펜은 옆 버튼을 누른 채 긋거나 펜 뒤쪽(지우개)으로 문질러도 됩니다">지우개</button>
     <button id="clear">이 칸 지우기</button>
     <label class="touchonly" title="켜면 손가락·손바닥 입력을 무시하고 펜으로만 씁니다"><input type="checkbox" id="penonly"> 펜 전용</label>
+  </div>
+  <div class="row">칸 크기
+    <button class="padsz" data-v="0.7">작게</button><button class="padsz" data-v="1">보통</button><button class="padsz" data-v="1.25">크게</button>
+    <input id="padsl" type="range" min="0.6" max="1.4" step="0.05" aria-label="칸 크기 슬라이더">
   </div>
   <div class="sliders">
   <div class="row">펜 굵기 <input id="pen" type="range" min="20" max="110"> <span id="penv"></span></div>
@@ -94,10 +129,13 @@
   <div class="row">
     <label>단계 <select id="stage">
       <option value="etc">영문·숫자·기호 (94개)</option>
+      <option value="sym">한국어 기호 (SYM_N개)</option>
       <option value="first">한글 첫 벌 (67개)</option>
       <option value="all">전체 (438개)</option>
     </select></label>
     <span id="progress"></span>
+    <button id="listtoggle" title="글자 목록 접기·펴기">목록 접기 ▲</button>
+    <button id="listprev" class="arrow" title="앞의 2줄" aria-label="앞의 2줄">◀</button><button id="listnext" class="arrow" title="다음 2줄" aria-label="다음 2줄">▶</button>
   </div>
   <div id="list"></div>
   <div class="row">
@@ -108,6 +146,10 @@
 </div>
 <div class="prevbox">
   <h3>미리보기</h3>
+  <div class="row">글자 크기
+    <button class="pvsz" data-v="60">작게</button><button class="pvsz" data-v="84">보통</button><button class="pvsz" data-v="120">크게</button>
+    <input id="pvsl" type="range" min="40" max="160" step="4" aria-label="글자 크기 슬라이더">
+  </div>
   <textarea id="text" rows="5">다람쥐 헌 쳇바퀴에 타고파
 가나다 한글 값 123!
 Hello, World? (abc) 50%
@@ -169,7 +211,13 @@ PIECES.sort((a,b)=>b.first-a.first);
 const BASE=820, CAP=170, XH=360, DESC=990, SIDE=50;
 const range=(a,b)=>Array.from({length:b.charCodeAt(0)-a.charCodeAt(0)+1},(_,k)=>String.fromCharCode(a.charCodeAt(0)+k));
 const ETC=[...range('0','9'),...`.,?!~-():'"/%+`,...range('A','Z'),...range('a','z'),...'#$&*;<=>@[\\]^_`{|}'];
-PIECES.push(...ETC.map(ch=>({type:'etc',i:ch.charCodeAt(0),set:1,ch,first:false})));
+// 한국어 기호: 글자만 더하면 늘어난다 (build_font.py는 저장된 etc-1-* 를 전부 읽는다)
+const SYM=[...`·…‘’“”「」『』〈〉《》※～―℃₩×÷±°≠≤≥○●◎□■△▲▽▼◇◆→←↑↓☆★♡♥♪♬`];
+document.querySelector('option[value=sym]').textContent=`한국어 기호 (${SYM.length}개)`;
+document.querySelector('option[value=all]').textContent=`전체 (${PIECES.length+SYM.length}개)`;
+const PUNCT=[...`.,?!~-():'"/%+`];
+const etcGroup=ch=>SYM.includes(ch)?'한국어 기호':/[0-9]/.test(ch)?'숫자':/[A-Z]/.test(ch)?'영문 대문자':/[a-z]/.test(ch)?'영문 소문자':PUNCT.includes(ch)?'문장부호':'기호';
+PIECES.push(...[...ETC,...SYM].map(ch=>({type:'etc',i:ch.charCodeAt(0),set:1,ch,first:false,sym:SYM.includes(ch),grp:etcGroup(ch)})));
 // 미리보기에서 그린 획의 폭에 맞춰 놓는다. 반환값은 글자 폭
 function paintEtc(ctx,strokes,ox,oy,scale,color){
   const xs=strokes.flat().map(p=>p[0]), min=Math.min(...xs), r=data.pen/2;
@@ -260,8 +308,9 @@ function drawPad(){
   const b=box(cur.type,cur.i,cur.set);
   paint(pad,data.glyphs[key(cur.type,cur.i,cur.set)]||[],b,b,0,0,1,'#111');
 }
+let pvSize=84;
 function drawPreview(){
-  const size=84;
+  const size=pvSize;
   pv.clearRect(0,0,840,840);
   let x=0,y=0;  // x는 픽셀, y는 줄 번호
   for(const ch of $('text').value){
@@ -293,7 +342,7 @@ function drawPreview(){
 }
 const shown=()=>{
   const v=$('stage').value;
-  return v==='all'?PIECES:PIECES.filter(p=>v==='etc'?p.type==='etc':p.first);
+  return v==='all'?PIECES:PIECES.filter(p=>v==='etc'?p.type==='etc'&&!p.sym:v==='sym'?p.sym:p.first);
 };
 const done=p=>(data.glyphs[key(p.type,p.i,p.set)]||[]).length>0;
 const NAMES={cho:'초성',jung:'중성',jong:'종성',etc:'글자'};
@@ -303,7 +352,19 @@ function refresh(){
   $('desc').textContent=etc?'한 글자씩 그대로 폰트에 들어갑니다':`"${syllable(...sample(cur))}" 같은 글자에 쓰입니다`;
   $('progress').textContent=`${list.filter(done).length} / ${list.length} 완료`;
   $('list').innerHTML='';
+  // 벌(한글)이나 묶음(숫자·영문·기호)이 바뀌는 자리에 이름표를 넣는다
+  const gid=p=>p.type==='etc'?'etc'+p.grp:p.type+p.set;
+  const cnt={}; list.forEach(p=>{const k=gid(p),c=cnt[k]||(cnt[k]=[0,0]); c[1]++; if(done(p)) c[0]++;});
+  let lastGroup='';
   list.forEach(p=>{
+    const g=gid(p);
+    if(g!==lastGroup){
+      const lb=document.createElement('div');
+      lb.className='glabel '+p.type;
+      lb.innerHTML=p.type==='etc'?`<span>${p.grp}</span><span>${cnt[g][0]}/${cnt[g][1]}</span>`:`<span>${NAMES[p.type]}</span><span>${p.set}벌</span><span>${cnt[g][0]}/${cnt[g][1]}</span>`;
+      $('list').appendChild(lb);
+    }
+    lastGroup=g;
     const b=document.createElement('button');
     b.textContent=p.ch; b.title=p.type==='etc'?p.ch:`${NAMES[p.type]} ${p.set}벌`;
     b.className=(done(p)?'done ':'')+(p===cur?'on':'');
@@ -314,7 +375,9 @@ function refresh(){
   if(on){  // 목록 안에서만 스크롤한다 (페이지 전체가 튀지 않게)
     const L=$('list'), a=on.getBoundingClientRect(), b=L.getBoundingClientRect();
     if(a.top<b.top) L.scrollTop-=b.top-a.top; else if(a.bottom>b.bottom) L.scrollTop+=a.bottom-b.bottom;
+    if(a.left<b.left) L.scrollLeft-=b.left-a.left; else if(a.right>b.right) L.scrollLeft+=a.right-b.right;
   }
+  arrows();
   $('pen').value=data.pen; $('penv').textContent=data.pen;
   $('smooth').value=smooth; $('smoothv').textContent=smooth;
   drawPad(); drawPreview();
@@ -347,6 +410,25 @@ function follow(p,ts){
   return round([sm.x,sm.y]);
 }
 // 펜 전용: 켜면 손가락(손바닥) 입력을 무시한다. 펜이 한 번 감지되면 저절로 켜진다. 끄려면 체크를 해제.
+// 글자 목록 접기·펴기 (상태는 이 브라우저에 기억한다)
+let listClosed=false;
+listClosed=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches);  // 처음에는 터치 기기만 접어서 시작
+try{const v=localStorage.getItem('hangul-listclosed'); if(v!==null) listClosed=v==='1';}catch(e){}
+function syncList(){
+  document.querySelector('.listbox').classList.toggle('closed',listClosed);
+  $('listtoggle').textContent=listClosed?'목록 펴기 ▼':'목록 접기 ▲';
+  try{localStorage.setItem('hangul-listclosed',listClosed?'1':'0');}catch(e){}
+}
+function arrows(){
+  const L=$('list');
+  $('listprev').disabled=L.scrollTop<=0; $('listnext').disabled=L.scrollTop+L.clientHeight>=L.scrollHeight-2;
+}
+const page=d=>{const L=$('list'),y=L.scrollTop+d*L.clientHeight; L.scrollTo?L.scrollTo({top:y,behavior:'smooth'}):(L.scrollTop=y);};
+$('listprev').onclick=()=>page(-1);
+$('listnext').onclick=()=>page(1);
+$('list').onscroll=arrows;
+$('listtoggle').onclick=()=>{listClosed=!listClosed;syncList();setTimeout(arrows,0);};
+syncList();
 let lastPen=0, penOnly=false;
 try{penOnly=localStorage.getItem('hangul-penonly')==='1';}catch(e){}
 const syncPen=()=>{ $('penonly').checked=penOnly; try{localStorage.setItem('hangul-penonly',penOnly?'1':'0');}catch(e){} };
@@ -357,8 +439,21 @@ const palm=e=>{
   if(e.pointerType==='touch') return penOnly||Date.now()-lastPen<1500;
   return false;
 };
+// 지우개: 버튼을 켜거나, 펜의 옆 버튼(S펜)·지우개 쪽(buttons 32)을 쓰면 지나간 획을 지운다
+let eraser=false, erasing=false;
+const isErase=e=>eraser||(e.pointerType==='pen'&&((e.buttons&32)||(e.buttons&2)||e.button===2||e.button===5));
+function eraseAt(e){
+  const L=data.glyphs[key(cur.type,cur.i,cur.set)]; if(!L||!L.length) return;
+  const [x,y]=raw(e), R=34;
+  const keep=L.filter(st=>!st.some(q=>Math.hypot(q[0]-x,q[1]-y)<R));
+  if(keep.length!==L.length){data.glyphs[key(cur.type,cur.i,cur.set)]=keep; drawPad();}
+}
+$('erase').onclick=()=>{eraser=!eraser;$('erase').classList.toggle('on',eraser);};
+$('pad').oncontextmenu=e=>e.preventDefault();
 $('pad').onpointerdown=e=>{
-  if(e.button||palm(e)) return;
+  if(palm(e)) return;
+  if(e.button&&!(e.pointerType==='pen'&&(e.button===2||e.button===5))) return;
+  if(isErase(e)){ $('pad').setPointerCapture(e.pointerId); erasing=true; eraseAt(e); return; }
   $('pad').setPointerCapture(e.pointerId);
   const p0=raw(e); sm={x:p0[0],y:p0[1],dx:0,dy:0,t:e.timeStamp}; stroke=[round(p0)];
   const gk=key(cur.type,cur.i,cur.set);
@@ -367,6 +462,7 @@ $('pad').onpointerdown=e=>{
   drawPad();
 };
 $('pad').onpointermove=e=>{
+  if(erasing){ if(!palm(e)) eraseAt(e); return; }
   if(!stroke||palm(e)) return;
   const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
   for(const ev of (evs.length?evs:[e])){
@@ -376,6 +472,7 @@ $('pad').onpointermove=e=>{
   drawPad();
 };
 $('pad').onpointerup=e=>{
+  if(erasing){erasing=false;persist();refresh();return;}
   if(!stroke) return;
   if(e&&e.clientX!==undefined&&smooth>0){  // 끝점은 손을 뗀 자리까지 이어 준다
     const p=round(raw(e)), q=stroke[stroke.length-1];
@@ -383,7 +480,7 @@ $('pad').onpointerup=e=>{
   }
   stroke=null; persist(); refresh();
 };
-$('pad').onpointercancel=()=>{if(stroke){stroke=null;persist();refresh();}};
+$('pad').onpointercancel=()=>{if(erasing){erasing=false;persist();refresh();return;} if(stroke){stroke=null;persist();refresh();}};
 $('smooth').oninput=e=>{
   smooth=+e.target.value; $('smoothv').textContent=smooth;
   try{localStorage.setItem('hangul-smooth',smooth);}catch(err){}
@@ -394,6 +491,18 @@ $('undo').onclick=undo;
 $('clear').onclick=()=>{delete data.glyphs[key(cur.type,cur.i,cur.set)];persist();refresh();};
 $('pen').oninput=e=>{data.pen=+e.target.value;persist();refresh();};
 $('text').oninput=drawPreview;
+// 칸 크기·미리보기 글자 크기: 버튼과 슬라이더가 같은 값을 쓰고, 고른 값은 브라우저에 저장 (조각 저장 hangul-pieces-v1과 별개)
+function sizeCtl(key,def,min,max,apply,btnCls,sl){
+  let v=def; try{const t=parseFloat(localStorage.getItem(key)); if(t>=min&&t<=max) v=t;}catch(e){}
+  const set=n=>{v=n; $(sl).value=n; apply(n);
+    document.querySelectorAll('.'+btnCls).forEach(b=>b.classList.toggle('on',+b.dataset.v===n));
+    try{localStorage.setItem(key,n);}catch(e){}};
+  document.querySelectorAll('.'+btnCls).forEach(b=>b.onclick=()=>set(+b.dataset.v));
+  $(sl).oninput=e=>set(+e.target.value);
+  set(v);
+}
+sizeCtl('hangul-padscale',1,0.6,1.4,n=>document.documentElement.style.setProperty('--ps',n),'padsz','padsl');
+sizeCtl('hangul-pvsize',84,40,160,n=>{pvSize=n;drawPreview();},'pvsz','pvsl');
 $('stage').onchange=()=>{if(!shown().includes(cur)) cur=shown()[0];refresh();};
 onkeydown=e=>{
   if(e.target.matches('textarea,input,select')) return;

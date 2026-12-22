@@ -7,6 +7,7 @@ import json
 import math
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
@@ -17,6 +18,9 @@ HERE = Path(__file__).parent
 SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "data" / "hangul-pieces.json"
 OUT = HERE / "hand.ttf"
 FAMILY = "Hand Test"
+DEFAULT_OWNER = "huchu21"  # 저작권자 기본값. 사용자가 따로 말한 때만 바꾼다
+# 라이선스 설명(name ID 13). 주소(ID 14)는 약관 페이지가 생기면 추가
+LICENSE_TEXT = "Commercial license. Use is governed by the seller's terms of use; redistribution of the font file is not permitted."
 UPM, ASC, DESC = 1000, 880, -120  # 캔버스 y(아래로 +) -> 폰트 y = ASC - y
 OVERLAP_COMPOUND = 0x0400
 SIDE = 50  # 영문·숫자·기호의 좌우 여백 (draw-all.html과 같음)
@@ -108,6 +112,35 @@ def placed(glyphs, kind, i, s):
             for st in strokes]
 
 
+# --- 한글 낱자 (호환 자모 U+3131~3163) -----------------------------------------
+JAMO = "ㄱㄲㄳㄴㄵㄶㄷㄸㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅃㅄㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ" + JUNG  # 순서 = U+3131부터
+JAMO_BOX = {"cho": (640, 640), "jong": (900, 560), "jung": (720, 820)}  # 낱자가 들어갈 최대 크기
+JAMO_PREF = {"cho": (4, 6, 5, 3, 2, 8, 7, 1), "jong": (1, 2, 3, 4), "jung": (1, 2, 3, 4)}
+JAMO_CX, JAMO_CY = 500, 470  # 칸(폭 1000) 안에서의 가운데
+
+
+def jamo_strokes(glyphs, ch):
+    """낱자 하나를 그린 조각에서 가져와 비율 그대로 가운데에 놓는다.
+    홑자음=초성, 겹자음(ㄳㄵ…)=받침, 모음=중성 조각. 조각이 없으면 []."""
+    if ch in JUNG:
+        kind, i = "jung", JUNG.index(ch)
+    elif ch in CHO:
+        kind, i = "cho", CHO.index(ch)
+    else:
+        kind, i = "jong", JONG.index(ch)
+    for k in JAMO_PREF[kind]:
+        strokes = glyphs.get(f"{kind}-{k}-{i}")
+        if not strokes:
+            continue
+        a = box(kind, i, k)
+        mw, mh = JAMO_BOX[kind]
+        f = min(mw / a[2], mh / a[3])
+        w, h = a[2] * f, a[3] * f
+        x0, y0 = JAMO_CX - w / 2, JAMO_CY - h / 2
+        return [[(x0 + (x - a[0]) * f, y0 + (y - a[1]) * f) for x, y in st] for st in strokes]
+    return []
+
+
 # --- 외곽선 --------------------------------------------------------------------
 def simplify(pts, tol=1.5):
     """Ramer-Douglas-Peucker: 손떨림 수준의 점만 줄인다."""
@@ -193,8 +226,24 @@ def ask_name():
     return re.sub(r'[\\/:*?"<>|]', "", name).strip()
 
 
+def ask_owner():
+    """저작권자 이름: 세 번째 인자, 없으면 물어본다. 비우면 기본값(huchu21)."""
+    if len(sys.argv) > 3:
+        owner = sys.argv[3]
+    elif sys.stdin.isatty():
+        try:
+            owner = input(f"저작권자 이름 (Enter = {DEFAULT_OWNER}): ")
+        except EOFError:
+            owner = ""
+    else:
+        owner = ""
+    return owner.strip() or DEFAULT_OWNER
+
+
 def main():
     name_in = ask_name()
+    owner = ask_owner()
+    copyright_text = f"Copyright (c) {date.today().year}" + (f" {owner}" if owner else "") + ". All rights reserved."
     family = name_in or FAMILY
     out = HERE / f"{name_in}.ttf" if name_in else OUT
     # PostScript 이름은 영문·숫자만 허용. 한글 이름이면 코드값으로 만든다
@@ -213,7 +262,11 @@ def main():
     cmap, width = {0x20: "space"}, {".notdef": 700, "space": 350}
 
     # 영문·숫자·기호: etc-1-<문자 코드>. 폭은 그린 획에 맞춘다
-    for code in range(0x21, 0x7F):
+    # 범위를 고정하지 않고 저장된 etc-1-* 를 전부 읽는다 (기호를 늘려도 이 파일은 안 고쳐도 됨)
+    etc_codes = sorted(int(k[6:]) for k in glyphs if re.fullmatch(r"etc-1-\d+", k)
+                       and int(k[6:]) > 0x20 and int(k[6:]) not in range(0xAC00, 0xD7A4)
+                       and not 0x3131 <= int(k[6:]) <= 0x3163)
+    for code in etc_codes:
         strokes = glyphs.get(f"etc-1-{code}")
         if not strokes:
             continue
@@ -239,6 +292,16 @@ def main():
         glyf[name] = composite([f"{k}{s}_{i}" for k, i, s in parts(n // 588, n % 588 // 28, n % 28)])
         cmap[0xAC00 + n] = name
 
+    for n, ch in enumerate(JAMO):
+        strokes = jamo_strokes(glyphs, ch)
+        if not strokes:
+            empty.append(f"낱자 {ch}")
+            continue
+        name = f"uni{0x3131 + n:04X}"
+        glyf[name] = outline(strokes, radius)
+        cmap[0x3131 + n] = name
+        width[name] = UPM
+
     order = list(glyf)
     fb = FontBuilder(UPM, isTTF=True)
     fb.setupGlyphOrder(order)
@@ -251,18 +314,24 @@ def main():
     fb.setupHorizontalHeader(ascent=ASC, descent=DESC)
     fb.setupNameTable({"familyName": family, "styleName": "Regular",
                        "uniqueFontIdentifier": ps, "fullName": family,
-                       "psName": ps, "version": "Version 0.1"})
+                       "psName": ps, "version": "Version 0.1",
+                       "copyright": copyright_text,
+                       "licenseDescription": LICENSE_TEXT})
     # 코드 페이지 949(bit 19), 유니코드 범위 Hangul Syllables(bit 56)
     fb.setupOS2(sTypoAscender=ASC, sTypoDescender=DESC, sTypoLineGap=0,
                 usWinAscent=max(ASC, top), usWinDescent=max(-DESC, -bottom),
+                fsType=8,  # 편집 가능 임베딩: 문서에 넣어 쓰기는 허용, 재배포는 약관으로 제한
                 ulCodePageRange1=(1 << 19) | 1, ulUnicodeRange2=1 << (56 - 32))
     fb.setupPost(keepGlyphNames=False)
     fb.save(out)
 
     print(f"{out.name} (글꼴 이름 {family}): {out.stat().st_size / 1024:.0f} KB, 그린 조각 {len(glyphs)}개, pen {data['pen']}")
+    print(f"한글 낱자: {sum(1 for c in cmap if 0x3131 <= c <= 0x3163)}/{len(JAMO)}")
     print("획이 없는 한글 조각:", empty or "없음")
     missing = "".join(chr(c) for c in range(0x21, 0x7F) if c not in cmap)
     print(f"영문·숫자·기호: {94 - len(missing)}/94" + (f", 안 그림: {missing}" if missing else ""))
+    extra = "".join(chr(c) for c in sorted(cmap) if c > 0x7E and not 0xAC00 <= c <= 0xD7A3 and not 0x3131 <= c <= 0x3163)
+    print(f"추가 기호: {len(extra)}개 " + extra.encode(sys.stdout.encoding or "utf-8", "replace").decode(sys.stdout.encoding or "utf-8"))
 
 
 if __name__ == "__main__":
