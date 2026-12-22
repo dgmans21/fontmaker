@@ -35,6 +35,12 @@
     #text{width:100%}
     #preview{width:100%;max-width:840px}
   }
+  /* 세로로 세운 태블릿: 적는 칸을 줄여 칸·버튼·글자 목록이 한 화면에 들어오게 (칸 크기는 --pad로 조절) */
+  @media (pointer:coarse) and (orientation:portrait){
+    :root{--pad:540px}
+    #pad{width:min(100%,var(--pad))}
+    #list{max-height:140px}
+  }
   @media (pointer:coarse) and (max-width:520px){ body{padding:8px;gap:10px} section{padding:10px} }
 </style>
 </head>
