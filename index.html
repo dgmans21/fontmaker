@@ -44,7 +44,7 @@
   /* 세로로 세운 태블릿: 적는 칸을 줄여 칸·버튼·글자 목록이 한 화면에 들어오게 (칸 크기는 --pad로 조절) */
   @media (pointer:coarse) and (orientation:portrait){
     /* 적는 칸: 폭과 화면 높이 중 작은 쪽에 맞춰 줄어든다 (스크롤 없이 한 화면). 700은 최대 크기 */
-    :root{--pad:700px;--rest:645px}
+    :root{--pad:560px;--rest:740px}
     #pad{width:min(100%,var(--pad),calc(100vh - var(--rest) - 90px));min-width:220px}
     @supports (height:100dvh){ #pad{width:min(100%,var(--pad),calc(100dvh - var(--rest)))} }
     #list{max-height:96px}
@@ -60,7 +60,15 @@
     #pvwrap{max-height:110px;overflow:auto;margin-top:6px;border:1px solid #ddd}
     #preview{margin-top:0;border:0}
   }
-  @media (pointer:coarse) and (max-width:520px){ body{padding:8px;gap:10px} section{padding:10px} }
+  @media (pointer:coarse) and (max-width:520px){
+    body{padding:8px;gap:10px} section{padding:10px}
+    #pad,#pad{width:100%;min-width:0}   /* 폰 세로: 폭 가득. 나머지는 스크롤 */
+    .sliders input[type=range]{width:120px}
+  }
+  @media (pointer:coarse) and (orientation:landscape) and (max-height:520px){  /* 눕힌 폰 */
+    #pad{width:min(100%,calc(100vh - 110px));min-width:240px}
+    #list{max-height:120px}
+  }
 </style>
 </head>
 <body>
@@ -319,32 +327,40 @@ function undo(){
   persist(); refresh();
 }
 // 손떨림 보정: 보정값은 json과 따로 이 브라우저에만 저장한다
-let smooth=50, sm=null;
+let smooth=50, sm={x:0,y:0,dx:0,dy:0,t:0};
 try{const v=localStorage.getItem('hangul-smooth'); if(v!==null) smooth=+v;}catch(e){}
 function raw(e){
   const r=$('pad').getBoundingClientRect();
   return [(e.clientX-r.left)*1000/r.width,(e.clientY-r.top)*1000/r.height].map(v=>Math.max(0,Math.min(1000,v)));
 }
 const round=p=>p.map(Math.round);
-function follow(p){  // 부드럽게 따라가는 점. a가 작을수록 더 부드럽다
-  const a=1-smooth/100;
-  sm=[sm[0]+(p[0]-sm[0])*a, sm[1]+(p[1]-sm[1])*a];
-  return round(sm);
+// One Euro 필터: 천천히 움직일 때(떨림)는 강하게, 빨리 움직일 때는 약하게 걸어서 선이 뒤처지지 않게 한다
+const lp=(c,dt)=>1/(1+1/(2*Math.PI*c)/dt);
+function follow(p,ts){
+  if(smooth<=0){sm.x=p[0];sm.y=p[1];sm.t=ts;return round(p);}
+  const dt=Math.max((ts-sm.t)/1000||0.016,0.001); sm.t=ts;
+  const ad=lp(1,dt);
+  sm.dx+=((p[0]-sm.x)/dt-sm.dx)*ad; sm.dy+=((p[1]-sm.y)/dt-sm.dy)*ad;
+  const cut=0.8+14*Math.pow(1-smooth/90,1.5)+0.008*Math.hypot(sm.dx,sm.dy), a=lp(cut,dt);
+  sm.x+=(p[0]-sm.x)*a; sm.y+=(p[1]-sm.y)*a;
+  return round([sm.x,sm.y]);
 }
+let lastPen=0;
+const palm=e=>{ if(e.pointerType==='pen') {lastPen=Date.now();return false;} return e.pointerType==='touch'&&Date.now()-lastPen<1500; };
 $('pad').onpointerdown=e=>{
-  if(e.button) return;
+  if(e.button||palm(e)) return;
   $('pad').setPointerCapture(e.pointerId);
-  sm=raw(e); stroke=[round(sm)];
+  const p0=raw(e); sm={x:p0[0],y:p0[1],dx:0,dy:0,t:e.timeStamp}; stroke=[round(p0)];
   const gk=key(cur.type,cur.i,cur.set);
   if(!data.glyphs[gk]) data.glyphs[gk]=[];
   data.glyphs[gk].push(stroke);
   drawPad();
 };
 $('pad').onpointermove=e=>{
-  if(!stroke) return;
+  if(!stroke||palm(e)) return;
   const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
   for(const ev of (evs.length?evs:[e])){
-    const p=follow(raw(ev)), q=stroke[stroke.length-1];
+    const p=follow(raw(ev),ev.timeStamp), q=stroke[stroke.length-1];
     if(Math.hypot(p[0]-q[0],p[1]-q[1])>=4){stroke.push(p);}
   }
   drawPad();
