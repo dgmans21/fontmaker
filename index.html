@@ -15,7 +15,7 @@
   #list button.done{background:#cdeccd}
   #list button.on{outline:2px solid #1565c0}
   #text{width:420px;max-width:100%;box-sizing:border-box;font-size:16px}
-  .padsz.on,.pvsz.on,#erase.on{background:#2a6df4;color:#fff;border-color:#2a6df4}
+  .padsz.on,.pvsz.on,.ersz.on,#erase.on{background:#2a6df4;color:#fff;border-color:#2a6df4}
   #preview{width:420px;max-width:100%;height:auto;border:1px solid #ddd;display:block;margin-top:8px}
   /* 벌 이름표: 색은 종류별(초성·중성·종성). 완료 표시(초록 버튼)와 겹치지 않게 버튼에는 칠하지 않는다 */
   .glabel{flex:0 0 100%;display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;padding:5px 8px;margin-top:4px;border-radius:6px;border-left:5px solid}
@@ -118,6 +118,10 @@
     <button class="padsz" data-v="0.7">작게</button><button class="padsz" data-v="1">보통</button><button class="padsz" data-v="1.25">크게</button>
     <input id="padsl" type="range" min="0.6" max="1.4" step="0.05" aria-label="칸 크기 슬라이더">
   </div>
+  <div class="row">지우개 크기
+    <button class="ersz" data-v="6">아주 작게</button><button class="ersz" data-v="14">작게</button><button class="ersz" data-v="26">보통</button><button class="ersz" data-v="50">크게</button>
+    <input id="ersl" type="range" min="4" max="60" step="1" aria-label="지우개 크기 슬라이더">
+  </div>
   <div class="sliders">
   <div class="row">펜 굵기 <input id="pen" type="range" min="20" max="110"> <span id="penv"></span></div>
   <div class="row">손떨림 보정 <input id="smooth" type="range" min="0" max="90"> <span id="smoothv"></span> <small>높일수록 부드럽지만 선이 늦게 따라옵니다 (새로 긋는 획부터 적용)</small></div>
@@ -219,10 +223,11 @@ const PUNCT=[...`.,?!~-():'"/%+`];
 const etcGroup=ch=>SYM.includes(ch)?'한국어 기호':/[0-9]/.test(ch)?'숫자':/[A-Z]/.test(ch)?'영문 대문자':/[a-z]/.test(ch)?'영문 소문자':PUNCT.includes(ch)?'문장부호':'기호';
 PIECES.push(...[...ETC,...SYM].map(ch=>({type:'etc',i:ch.charCodeAt(0),set:1,ch,first:false,sym:SYM.includes(ch),grp:etcGroup(ch)})));
 // 미리보기에서 그린 획의 폭에 맞춰 놓는다. 반환값은 글자 폭
-function paintEtc(ctx,strokes,ox,oy,scale,color){
+function paintEtc(ctx,strokes,ox,oy,scale,color,cuts){
   const xs=strokes.flat().map(p=>p[0]), min=Math.min(...xs), r=data.pen/2;
   const dx=SIDE+r-min;
-  paint(ctx,strokes.map(s=>s.map(([x,y])=>[x+dx,y])),0,0,ox,oy,scale,color);
+  paint(ctx,strokes.map(s=>s.map(([x,y])=>[x+dx,y])),0,0,ox,oy,scale,color,
+    cuts&&cuts.map(c=>({r:c.r,p:c.p.map(([x,y])=>[x+dx,y])})));
   return Math.max(...xs)-min+data.pen+SIDE*2;
 }
 function drawGuides(){
@@ -246,20 +251,32 @@ function persist(){
 }
 
 // 획을 from 칸에서 to 칸으로 옮겨 그린다
-function paint(ctx,strokes,from,to,ox,oy,scale,color){
-  ctx.strokeStyle=color; ctx.lineWidth=data.pen*scale;
-  ctx.lineCap=ctx.lineJoin='round';
-  for(const s of strokes){
-    ctx.beginPath();
-    s.forEach(([x,y],n)=>{
-      if(from!==to){
-        x=to[0]+(x-from[0])*to[2]/from[2];
-        y=to[1]+(y-from[1])*to[3]/from[3];
-      }
-      const px=ox+x*scale, py=oy+y*scale;
-      if(!n){ctx.moveTo(px,py);ctx.lineTo(px+.01,py);} else ctx.lineTo(px,py);
-    });
-    ctx.stroke();
+function paint(ctx,strokes,from,to,ox,oy,scale,color,cuts){
+  let dst=ctx, off=null;
+  if(cuts&&cuts.length){  // 지운 획이 있으면 따로 그린 뒤 지운 획 모양을 빼서 붙인다
+    off=document.createElement('canvas'); off.width=ctx.canvas.width; off.height=ctx.canvas.height;
+    dst=off.getContext('2d');
+  }
+  const run=(list,w,col,getPts)=>{
+    dst.strokeStyle=col; dst.lineCap=dst.lineJoin='round';
+    for(const s of list){
+      dst.lineWidth=w(s); dst.beginPath();
+      getPts(s).forEach(([x,y],n)=>{
+        if(from!==to){
+          x=to[0]+(x-from[0])*to[2]/from[2];
+          y=to[1]+(y-from[1])*to[3]/from[3];
+        }
+        const px=ox+x*scale, py=oy+y*scale;
+        if(!n){dst.moveTo(px,py);dst.lineTo(px+.01,py);} else dst.lineTo(px,py);
+      });
+      dst.stroke();
+    }
+  };
+  run(strokes,()=>data.pen*scale,color,s=>s);
+  if(off){
+    dst.globalCompositeOperation='destination-out';
+    run(cuts,c=>c.r*2*scale,'#000',c=>c.p);
+    ctx.drawImage(off,0,0);
   }
 }
 // 해당 벌이 없으면 같은 글자의 다른 벌을 찾아 쓴다
@@ -267,7 +284,7 @@ function find(type,i,set){
   const n=type==='cho'?8:4;
   for(const s of [set,...Array.from({length:n},(_,k)=>k+1)]){
     const g=data.glyphs[key(type,i,s)];
-    if(g&&g.length) return {g,from:box(type,i,s)};
+    if(g&&g.length) return {g,c:(data.cuts||{})[key(type,i,s)],from:box(type,i,s)};
   }
 }
 function parts(c,j,t){
@@ -277,7 +294,7 @@ function parts(c,j,t){
 }
 function paintPart(ctx,[type,i,set],ox,oy,scale,color){
   const f=find(type,i,set);
-  if(f){paint(ctx,f.g,f.from,box(type,i,set),ox,oy,scale,color);return true;}
+  if(f){paint(ctx,f.g,f.from,box(type,i,set),ox,oy,scale,color,f.c);return true;}
   return false;
 }
 // 지금 조각이 실제로 쓰이는 예시 글자
@@ -298,7 +315,7 @@ function drawPad(){
   if(cur.type==='etc'){
     pad.fillStyle='#e2e2e2'; pad.font='907px Arial'; pad.textAlign='center'; pad.fillText(cur.ch,500,BASE);
     drawGuides();
-    paint(pad,data.glyphs[key(cur.type,cur.i,cur.set)]||[],0,0,0,0,1,'#111');
+    paint(pad,data.glyphs[key(cur.type,cur.i,cur.set)]||[],0,0,0,0,1,'#111',curCuts());
     return;
   }
   const s=sample(cur);
@@ -306,8 +323,9 @@ function drawPad(){
   pad.setLineDash([14,10]); pad.lineWidth=3; pad.strokeStyle='#4a90e2';
   pad.strokeRect(...box(cur.type,cur.i,cur.set)); pad.setLineDash([]);
   const b=box(cur.type,cur.i,cur.set);
-  paint(pad,data.glyphs[key(cur.type,cur.i,cur.set)]||[],b,b,0,0,1,'#111');
+  paint(pad,data.glyphs[key(cur.type,cur.i,cur.set)]||[],b,b,0,0,1,'#111',curCuts());
 }
+const curCuts=()=>(data.cuts||{})[key(cur.type,cur.i,cur.set)];
 let pvSize=84;
 function drawPreview(){
   const size=pvSize;
@@ -333,7 +351,7 @@ function drawPreview(){
           pv.fillRect(ox+b[0],oy+b[1],b[2],b[3]);
         }
     }else if(etc&&etc.length){
-      paintEtc(pv,etc,ox,oy,size/1000,'#111');
+      paintEtc(pv,etc,ox,oy,size/1000,'#111',(data.cuts||{})[key('etc',ch.charCodeAt(0),1)]);
     }else{
       pv.fillStyle='#999'; pv.font='60px sans-serif'; pv.fillText(ch,ox+4,oy+BASE*size/1000);
     }
@@ -386,8 +404,12 @@ function move(d){
   const l=shown(); cur=l[(l.indexOf(cur)+d+l.length)%l.length]; refresh();
 }
 function undo(){
-  const k=key(cur.type,cur.i,cur.set);
-  if(data.glyphs[k]) data.glyphs[k].pop(); if(data.glyphs[k]&&!data.glyphs[k].length) delete data.glyphs[k];
+  const k=key(cur.type,cur.i,cur.set), cs=data.cuts&&data.cuts[k], n=(data.glyphs[k]||[]).length;
+  if(cs&&cs.length&&cs[cs.length-1].a>=n){  // 마지막 동작이 지운 획이면 그것만 뺀다
+    cs.pop(); if(!cs.length) delete data.cuts[k]; if(!Object.keys(data.cuts).length) delete data.cuts;
+    persist(); refresh(); return;
+  }
+  if(data.glyphs[k]) data.glyphs[k].pop(); if(data.glyphs[k]&&!data.glyphs[k].length){delete data.glyphs[k]; if(data.cuts&&data.cuts[k]){delete data.cuts[k]; if(!Object.keys(data.cuts).length) delete data.cuts;}}
   persist(); refresh();
 }
 // 손떨림 보정: 보정값은 json과 따로 이 브라우저에만 저장한다
@@ -440,16 +462,42 @@ const palm=e=>{
   return false;
 };
 // 지우개: 버튼을 켜거나, 펜의 옆 버튼(S펜)·지우개 쪽(buttons 32)을 쓰면 지나간 획을 지운다
-let eraser=false, erasing=false;
+let eraser=false, erasing=false, eraseR=26;
 const isErase=e=>eraser||(e.pointerType==='pen'&&((e.buttons&32)||(e.buttons&2)||e.button===2||e.button===5));
+// 획은 그대로 두고, 지우개가 지나간 자취를 "지운 획"(위치 p, 반지름 r, 그 시점의 획 수 a)으로 따로 쌓는다
+// 최종 모양 = 굵은 획들 − 지운 획들. 되돌리기는 마지막 지운 획만 뺀다
+let cut=null;
 function eraseAt(e){
-  const L=data.glyphs[key(cur.type,cur.i,cur.set)]; if(!L||!L.length) return;
-  const [x,y]=raw(e), R=34;
-  const keep=L.filter(st=>!st.some(q=>Math.hypot(q[0]-x,q[1]-y)<R));
-  if(keep.length!==L.length){data.glyphs[key(cur.type,cur.i,cur.set)]=keep; drawPad();}
+  const gk=key(cur.type,cur.i,cur.set), L=data.glyphs[gk]; if(!L||!L.length) return;
+  const q=round(raw(e));
+  if(!cut){
+    cut={r:eraseR,a:L.length,p:[q]};
+    if(!data.cuts) data.cuts={};
+    (data.cuts[gk]||(data.cuts[gk]=[])).push(cut);
+  }else{
+    const l=cut.p[cut.p.length-1];
+    if(Math.hypot(q[0]-l[0],q[1]-l[1])<2) return;
+    cut.p.push(q);
+  }
+  drawPad();
 }
 $('erase').onclick=()=>{eraser=!eraser;$('erase').classList.toggle('on',eraser);};
 $('pad').oncontextmenu=e=>e.preventDefault();
+// 지우개가 닿을 자리를 빨간 원으로 보여 준다 (지우개를 켰거나 펜 옆 버튼을 누를 때)
+const ering=document.createElement('div');
+ering.style.cssText='position:fixed;pointer-events:none;border:1.5px solid #e33;border-radius:50%;box-sizing:border-box;display:none;transform:translate(-50%,-50%);z-index:9';
+document.body.appendChild(ering);
+function showRing(e){
+  if(!isErase(e)){ering.style.display='none';return;}
+  const d=Math.max(4,2*eraseR*$('pad').clientWidth/1000);
+  ering.style.width=ering.style.height=d+'px';
+  ering.style.left=e.clientX+'px'; ering.style.top=e.clientY+'px'; ering.style.display='block';
+}
+const hideRing=()=>{ering.style.display='none';};
+for(const t of ['pointermove','pointerdown']) $('pad').addEventListener(t,showRing);
+for(const t of ['pointerleave','pointercancel']) $('pad').addEventListener(t,hideRing);
+$('pad').addEventListener('pointerup',e=>{if(e.pointerType!=='mouse') hideRing();});
+$('erase').addEventListener('click',hideRing);
 $('pad').onpointerdown=e=>{
   if(palm(e)) return;
   if(e.button&&!(e.pointerType==='pen'&&(e.button===2||e.button===5))) return;
@@ -472,7 +520,7 @@ $('pad').onpointermove=e=>{
   drawPad();
 };
 $('pad').onpointerup=e=>{
-  if(erasing){erasing=false;persist();refresh();return;}
+  if(erasing){erasing=false;cut=null;persist();refresh();return;}
   if(!stroke) return;
   if(e&&e.clientX!==undefined&&smooth>0){  // 끝점은 손을 뗀 자리까지 이어 준다
     const p=round(raw(e)), q=stroke[stroke.length-1];
@@ -480,7 +528,7 @@ $('pad').onpointerup=e=>{
   }
   stroke=null; persist(); refresh();
 };
-$('pad').onpointercancel=()=>{if(erasing){erasing=false;persist();refresh();return;} if(stroke){stroke=null;persist();refresh();}};
+$('pad').onpointercancel=()=>{if(erasing){erasing=false;cut=null;persist();refresh();return;} if(stroke){stroke=null;persist();refresh();}};
 $('smooth').oninput=e=>{
   smooth=+e.target.value; $('smoothv').textContent=smooth;
   try{localStorage.setItem('hangul-smooth',smooth);}catch(err){}
@@ -488,7 +536,7 @@ $('smooth').oninput=e=>{
 $('prev').onclick=()=>move(-1);
 $('next').onclick=()=>move(1);
 $('undo').onclick=undo;
-$('clear').onclick=()=>{delete data.glyphs[key(cur.type,cur.i,cur.set)];persist();refresh();};
+$('clear').onclick=()=>{const k=key(cur.type,cur.i,cur.set);delete data.glyphs[k];if(data.cuts){delete data.cuts[k];if(!Object.keys(data.cuts).length) delete data.cuts;}persist();refresh();};
 $('pen').oninput=e=>{data.pen=+e.target.value;persist();refresh();};
 $('text').oninput=drawPreview;
 // 칸 크기·미리보기 글자 크기: 버튼과 슬라이더가 같은 값을 쓰고, 고른 값은 브라우저에 저장 (조각 저장 hangul-pieces-v1과 별개)
@@ -502,6 +550,7 @@ function sizeCtl(key,def,min,max,apply,btnCls,sl){
   set(v);
 }
 sizeCtl('hangul-padscale',1,0.6,1.4,n=>document.documentElement.style.setProperty('--ps',n),'padsz','padsl');
+sizeCtl('hangul-eraser',26,4,60,n=>{eraseR=n;},'ersz','ersl');
 sizeCtl('hangul-pvsize',84,40,160,n=>{pvSize=n;drawPreview();},'pvsz','pvsl');
 $('stage').onchange=()=>{if(!shown().includes(cur)) cur=shown()[0];refresh();};
 onkeydown=e=>{

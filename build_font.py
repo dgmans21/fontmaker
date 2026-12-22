@@ -10,7 +10,9 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import pathops  # skia-pathops: 지운 획을 윤곽선에서 빼는 데 쓴다
 from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphComponent, flagOverlapSimple
 
@@ -85,12 +87,15 @@ def box(kind, i, s):
 SETS = {"cho": (len(CHO), 8), "jung": (len(JUNG), 4), "jong": (len(JONG), 4)}
 
 
+CUTS = {}  # 지운 획: 'cho-1-3' → [{r, a, p}]. 없으면 비어 있음 (옛 json)
+
+
 def find(glyphs, kind, i, s):
     """해당 벌이 없으면 같은 글자의 다른 벌 (draw.html의 find)."""
     for k in [s, *range(1, SETS[kind][1] + 1)]:
         strokes = glyphs.get(f"{kind}-{k}-{i}")
         if strokes:
-            return strokes, box(kind, i, k)
+            return strokes, box(kind, i, k), CUTS.get(f"{kind}-{k}-{i}", [])
     return None
 
 
@@ -105,11 +110,11 @@ def placed(glyphs, kind, i, s):
     """조각의 획을 목표 칸으로 옮긴 좌표. 굵기는 늘리지 않는다."""
     f = find(glyphs, kind, i, s)
     if not f:
-        return []
-    strokes, a = f
+        return [], []
+    strokes, a, cuts = f
     b = box(kind, i, s)
-    return [[(b[0] + (x - a[0]) * b[2] / a[2], b[1] + (y - a[1]) * b[3] / a[3]) for x, y in st]
-            for st in strokes]
+    mv = lambda st: [(b[0] + (x - a[0]) * b[2] / a[2], b[1] + (y - a[1]) * b[3] / a[3]) for x, y in st]
+    return [mv(st) for st in strokes], [(mv(c["p"]), c["r"]) for c in cuts]
 
 
 # --- 한글 낱자 (호환 자모 U+3131~3163) -----------------------------------------
@@ -121,7 +126,7 @@ JAMO_CX, JAMO_CY = 500, 470  # 칸(폭 1000) 안에서의 가운데
 
 def jamo_strokes(glyphs, ch):
     """낱자 하나를 그린 조각에서 가져와 비율 그대로 가운데에 놓는다.
-    홑자음=초성, 겹자음(ㄳㄵ…)=받침, 모음=중성 조각. 조각이 없으면 []."""
+    홑자음=초성, 겹자음(ㄳㄵ…)=받침, 모음=중성 조각. 조각이 없으면 ([], [])."""
     if ch in JUNG:
         kind, i = "jung", JUNG.index(ch)
     elif ch in CHO:
@@ -132,13 +137,15 @@ def jamo_strokes(glyphs, ch):
         strokes = glyphs.get(f"{kind}-{k}-{i}")
         if not strokes:
             continue
+        cuts = CUTS.get(f"{kind}-{k}-{i}", [])
         a = box(kind, i, k)
         mw, mh = JAMO_BOX[kind]
         f = min(mw / a[2], mh / a[3])
         w, h = a[2] * f, a[3] * f
         x0, y0 = JAMO_CX - w / 2, JAMO_CY - h / 2
-        return [[(x0 + (x - a[0]) * f, y0 + (y - a[1]) * f) for x, y in st] for st in strokes]
-    return []
+        mv = lambda st: [(x0 + (x - a[0]) * f, y0 + (y - a[1]) * f) for x, y in st]
+        return [mv(st) for st in strokes], [(mv(c["p"]), c["r"]) for c in cuts]
+    return [], []
 
 
 # --- 외곽선 --------------------------------------------------------------------
@@ -189,14 +196,27 @@ def capsule(pen, p, q, r):
     pen.closePath()
 
 
-def outline(strokes, r):
-    pen = TTGlyphPen(None)
+def _capsules(pen, strokes, r):
     for st in strokes:
         pts = simplify([(x, ASC - y) for x, y in st])
         if len(pts) == 2 and pts[0] == pts[1]:
             pts = pts[:1]
         for p, q in zip(pts, pts[1:] or pts):
             capsule(pen, p, q, r)
+
+
+def outline(strokes, r, cuts=()):
+    """굵은 획 모양 − 지운 획 모양. 지운 획(cuts)이 없으면 예전과 똑같이 만든다."""
+    pen = TTGlyphPen(None)
+    if cuts and strokes:
+        a, b = pathops.Path(), pathops.Path()
+        _capsules(a.getPen(), strokes, r)
+        for pts, cr in cuts:
+            _capsules(b.getPen(), [pts], cr)
+        res = pathops.op(a, b, pathops.PathOp.DIFFERENCE, fix_winding=True, keep_starting_points=False)
+        res.draw(Cu2QuPen(pen, 1.0, reverse_direction=False))
+    else:
+        _capsules(pen, strokes, r)
     g = pen.glyph()
     if g.numberOfContours:
         g.flags[0] |= flagOverlapSimple
@@ -251,6 +271,7 @@ def main():
     ps = (ps or "Hand" + "".join(f"{ord(c):X}" for c in family))[:50] + "-Regular"
     data = json.loads(SRC.read_text(encoding="utf-8"))
     glyphs, radius = data["glyphs"], data["pen"] / 2
+    CUTS.update(data.get("cuts") or {})
 
     notdef = TTGlyphPen(None)
     for pts in ([(100, 0), (100, 700), (600, 700), (600, 0)], [(150, 50), (550, 50), (550, 650), (150, 650)]):
@@ -273,7 +294,8 @@ def main():
         xs = [x for st in strokes for x, _ in st]
         dx = SIDE + radius - min(xs)
         name = f"uni{code:04X}"
-        glyf[name] = outline([[(x + dx, y) for x, y in st] for st in strokes], radius)
+        ecuts = [([(x + dx, y) for x, y in c["p"]], c["r"]) for c in CUTS.get(f"etc-1-{code}", [])]
+        glyf[name] = outline([[(x + dx, y) for x, y in st] for st in strokes], radius, ecuts)
         cmap[code] = name
         width[name] = round(max(xs) - min(xs) + data["pen"] + SIDE * 2)
 
@@ -282,10 +304,10 @@ def main():
         for s in range(1, sets + 1):
             for i in range(count):
                 name = f"{kind}{s}_{i}"
-                strokes = placed(glyphs, kind, i, s)
+                strokes, cuts = placed(glyphs, kind, i, s)
                 if not strokes and s == 1:
                     empty.append(f"{kind}-{i}")
-                glyf[name] = outline(strokes, radius)
+                glyf[name] = outline(strokes, radius, cuts)
 
     for n in range(11172):
         name = f"uni{0xAC00 + n:04X}"
@@ -293,12 +315,12 @@ def main():
         cmap[0xAC00 + n] = name
 
     for n, ch in enumerate(JAMO):
-        strokes = jamo_strokes(glyphs, ch)
+        strokes, cuts = jamo_strokes(glyphs, ch)
         if not strokes:
             empty.append(f"낱자 {ch}")
             continue
         name = f"uni{0x3131 + n:04X}"
-        glyf[name] = outline(strokes, radius)
+        glyf[name] = outline(strokes, radius, cuts)
         cmap[0x3131 + n] = name
         width[name] = UPM
 
@@ -327,6 +349,7 @@ def main():
 
     print(f"{out.name} (글꼴 이름 {family}): {out.stat().st_size / 1024:.0f} KB, 그린 조각 {len(glyphs)}개, pen {data['pen']}")
     print(f"한글 낱자: {sum(1 for c in cmap if 0x3131 <= c <= 0x3163)}/{len(JAMO)}")
+    print(f"지운 획 반영: 조각 {len(CUTS)}개")
     print("획이 없는 한글 조각:", empty or "없음")
     missing = "".join(chr(c) for c in range(0x21, 0x7F) if c not in cmap)
     print(f"영문·숫자·기호: {94 - len(missing)}/94" + (f", 안 그림: {missing}" if missing else ""))
