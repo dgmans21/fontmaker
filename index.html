@@ -37,9 +37,20 @@
   }
   /* 세로로 세운 태블릿: 적는 칸을 줄여 칸·버튼·글자 목록이 한 화면에 들어오게 (칸 크기는 --pad로 조절) */
   @media (pointer:coarse) and (orientation:portrait){
-    :root{--pad:540px}
+    :root{--pad:500px}
     #pad{width:min(100%,var(--pad))}
-    #list{max-height:140px}
+    #list{max-height:96px}
+    section:first-of-type{flex:1 1 100%;order:1}
+    .side{display:contents}
+    .prevbox,.listbox{background:#fff;border-radius:10px;padding:10px 14px;flex:1 1 100%;min-width:0}
+    .prevbox{order:2}
+    .listbox{order:3}
+    .sliders{display:flex;flex-wrap:wrap;column-gap:20px}
+    .sliders input[type=range]{width:150px}
+    .sliders small,section:first-of-type>small,.prevbox>small,.prevbox h3{display:none}
+    #text{height:64px;font-size:15px}
+    #pvwrap{max-height:200px;overflow:auto;margin-top:6px;border:1px solid #ddd}
+    #preview{margin-top:0;border:0}
   }
   @media (pointer:coarse) and (max-width:520px){ body{padding:8px;gap:10px} section{padding:10px} }
 </style>
@@ -55,11 +66,14 @@
     <button id="undo">한 획 취소 (Ctrl+Z)</button>
     <button id="clear">이 칸 지우기</button>
   </div>
+  <div class="sliders">
   <div class="row">펜 굵기 <input id="pen" type="range" min="20" max="110"> <span id="penv"></span></div>
   <div class="row">손떨림 보정 <input id="smooth" type="range" min="0" max="90"> <span id="smoothv"></span> <small>높일수록 부드럽지만 선이 늦게 따라옵니다 (새로 긋는 획부터 적용)</small></div>
+  </div>
   <small>한글: 파란 점선 칸 안에 그리세요. 회색은 같이 조합될 다른 조각입니다.<br>영문·숫자·기호: 굵은 파란 선(기준선) 위에 그리세요. 회색 글자는 크기 참고용이고, 좌우 위치는 상관없습니다.</small>
 </section>
-<section>
+<section class="side">
+<div class="listbox">
   <div class="row">
     <label>단계 <select id="stage">
       <option value="etc">영문·숫자·기호 (94개)</option>
@@ -73,13 +87,16 @@
     <button id="save">파일로 저장 (JSON)</button>
     <label><button id="loadbtn">불러오기</button><input id="load" type="file" accept=".json" hidden></label>
   </div>
+</div>
+<div class="prevbox">
   <h3>미리보기</h3>
   <textarea id="text" rows="5">다람쥐 헌 쳇바퀴에 타고파
 가나다 한글 값 123!
 Hello, World? (abc) 50%
 Sphinx of black quartz, judge my vow! 0123456789 ?!@#</textarea>
-  <canvas id="preview" width="840" height="840"></canvas>
+  <div id="pvwrap"><canvas id="preview" width="840" height="840"></canvas></div>
   <small>아직 안 그린 벌은 그린 벌을 늘리거나 줄여서 임시로 보여 줍니다.</small>
+</div>
 </section>
 <script>
 const CHO=[...'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'];
@@ -263,7 +280,11 @@ function refresh(){
     b.onclick=()=>{cur=p;refresh();};
     $('list').appendChild(b);
   });
-  const on=$('list').querySelector('.on'); if(on&&on.scrollIntoView) on.scrollIntoView({block:'nearest'});
+  const on=$('list').querySelector('.on');
+  if(on){  // 목록 안에서만 스크롤한다 (페이지 전체가 튀지 않게)
+    const L=$('list'), a=on.getBoundingClientRect(), b=L.getBoundingClientRect();
+    if(a.top<b.top) L.scrollTop-=b.top-a.top; else if(a.bottom>b.bottom) L.scrollTop+=a.bottom-b.bottom;
+  }
   $('pen').value=data.pen; $('penv').textContent=data.pen;
   $('smooth').value=smooth; $('smoothv').textContent=smooth;
   drawPad(); drawPreview();
