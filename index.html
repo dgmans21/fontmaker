@@ -15,9 +15,27 @@
   #list button.done{background:#cdeccd}
   #list button.on{outline:2px solid #1565c0}
   #text{width:420px;max-width:100%;box-sizing:border-box;font-size:16px}
-  #preview{width:420px;max-width:100%;border:1px solid #ddd;display:block;margin-top:8px}
+  #preview{width:420px;max-width:100%;height:auto;border:1px solid #ddd;display:block;margin-top:8px}
   h3{margin:0 0 4px}
   small{color:#666}
+
+  /* 터치 기기(아이패드·폰)만: PC 화면은 위 규칙 그대로 */
+  @media (pointer:coarse){
+    *{box-sizing:border-box}
+    body{padding:12px;-webkit-text-size-adjust:100%}
+    section{flex:1 1 360px;min-width:0}
+    section:first-of-type{flex:1 1 480px}
+    /* 폭이 허락하면 크게, 가로로 눕히면 높이에 맞춰 한 화면에 들어오게 */
+    #pad{width:min(100%,calc(100vh - 210px),760px);min-width:280px;margin:0 auto;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+    button,select{font-size:16px;min-height:40px;padding:6px 12px;touch-action:manipulation}
+    .row{gap:8px}
+    input[type=range]{width:min(260px,100%);height:32px}
+    #list{max-width:none;gap:4px;max-height:min(300px,40vh);-webkit-overflow-scrolling:touch}
+    #list button{width:44px;min-height:44px}
+    #text{width:100%}
+    #preview{width:100%;max-width:840px}
+  }
+  @media (pointer:coarse) and (max-width:520px){ body{padding:8px;gap:10px} section{padding:10px} }
 </style>
 </head>
 <body>
